@@ -757,6 +757,57 @@ test('Mauszeiger: Greifhand bei allem, was sich ziehen lässt, Zeigefinger bei K
   }
 });
 
+test('Einträge: beim Ziehen zeigt ein Balken die Zielposition, auch am Ende der Spalte', async ({ page }) => {
+  // All entries must be on screen to be reached with the mouse.
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  const T = (id) => ({ id, title: `T${id}`, description: '', columnId: 'backlog' });
+  await openBoard(page, boardState([T('1'), T('2'), T('3')]));
+  const line = page.locator('.task-list.has-drop-line');
+  const lineY = () => line.evaluate((list) => list.getBoundingClientRect().top + parseFloat(list.style.getPropertyValue('--drop-line-y')));
+  const box = (id) => page.locator(`.ticket[data-task-id="${id}"]`).boundingBox();
+  const source = await box('3');
+  const first = await box('1');
+  const second = await box('2');
+  await page.mouse.move(source.x + 20, source.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(source.x + 40, source.y + 30, { steps: 5 });
+  // Upper half of the second entry: the line sits in the gap between the first and the second.
+  await page.mouse.move(second.x + 40, second.y + 20, { steps: 8 });
+  await expect(line).toHaveCount(1);
+  const y = await lineY();
+  expect(y).toBeGreaterThan(first.y + first.height - 2);
+  expect(y).toBeLessThan(second.y);
+  // Below the last entry: the line sits after it.
+  const list = await page.locator('[data-task-list=backlog]').boundingBox();
+  await page.mouse.move(list.x + 40, list.y + list.height - 10, { steps: 8 });
+  await expect(line).toHaveCount(1);
+  expect(await lineY()).toBeGreaterThan(second.y + second.height);
+  // Drop between the first and the second entry.
+  await page.mouse.move(second.x + 40, second.y + 20, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('.task-list.has-drop-line')).toHaveCount(0);
+  expect((await stored(page)).projects[0].tasks.filter((task) => task.columnId === 'backlog').map((task) => task.id)).toEqual(['1', '3', '2']);
+});
+
+test('Einträge: in einer sortierten Ansicht erscheint kein Positionsbalken', async ({ page }) => {
+  // All entries must be on screen to be reached with the mouse.
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  const T = (id, priority) => ({ id, title: `T${id}`, description: '', columnId: 'backlog', priority });
+  await openBoard(page, boardState([T('1', 'low'), T('2', 'critical')]));
+  await page.selectOption('#sort-select', 'priority');
+  const source = await page.locator('.ticket[data-task-id="1"]').boundingBox();
+  const target = await page.locator('[data-task-list=done]').boundingBox();
+  await page.mouse.move(source.x + 20, source.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(source.x + 40, source.y + 30, { steps: 5 });
+  await page.mouse.move(target.x + 40, target.y + 40, { steps: 8 });
+  await page.mouse.move(target.x + 60, target.y + 60, { steps: 4 });
+  await expect(page.locator('.task-list.has-drop-line')).toHaveCount(0);
+  await page.mouse.up();
+  // The entry still lands in the other column.
+  expect((await stored(page)).projects[0].tasks.find((task) => task.id === '1').columnId).toBe('done');
+});
+
 // --- Fälligkeitsdatum, Suche, Anlegen in einer Spalte, Farbschema -------------
 
 function isoDate(offsetDays) {

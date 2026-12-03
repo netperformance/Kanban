@@ -1871,7 +1871,23 @@
   }
 
   function clearDropIndicators() {
-    document.querySelectorAll('.ticket.is-drop-before').forEach((ticket) => ticket.classList.remove('is-drop-before'));
+    document.querySelectorAll('.task-list.has-drop-line').forEach((list) => list.classList.remove('has-drop-line'));
+  }
+
+  // Shows a line where the dragged entry will land: in the gap before the
+  // target entry, or after the last entry. The line is drawn by the list, not
+  // by the entry, because an entry cuts off everything outside its border.
+  // Only in the own order; a sorted view ignores the position.
+  function showDropLine(list, target) {
+    const listTop = list.getBoundingClientRect().top;
+    const tickets = [...list.querySelectorAll('.ticket:not(.is-dragging)')];
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    let middle;
+    if (target) middle = target.getBoundingClientRect().top - gap / 2;
+    else if (tickets.length) middle = tickets[tickets.length - 1].getBoundingClientRect().bottom + gap / 2;
+    else middle = listTop + (parseFloat(getComputedStyle(list).paddingTop) || 0) / 2;
+    list.style.setProperty('--drop-line-y', `${Math.round(middle - listTop - 2)}px`);
+    list.classList.add('has-drop-line');
   }
 
   board.addEventListener('dragstart', (event) => {
@@ -1903,8 +1919,7 @@
     event.preventDefault();
     list.classList.add('is-drag-over');
     clearDropIndicators();
-    const target = getDropTarget(list, event.clientY);
-    if (target) target.classList.add('is-drop-before');
+    if (isManualOrder(getProject())) showDropLine(list, getDropTarget(list, event.clientY));
   });
 
   board.addEventListener('dragleave', (event) => {
@@ -2030,7 +2045,7 @@
     list.classList.add('is-drag-over');
     if (isManualOrder(getProject())) {
       touchDrag.target = getDropTarget(list, touchDrag.y);
-      if (touchDrag.target) touchDrag.target.classList.add('is-drop-before');
+      showDropLine(list, touchDrag.target);
     }
   }
 

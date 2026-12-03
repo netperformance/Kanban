@@ -267,7 +267,7 @@ h1 { min-width: 0; margin-bottom: 0; overflow-wrap: anywhere; font-family: Georg
 .count { display: grid; min-width: 28px; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: 50%; color: #fff; background: var(--column-color); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .count.is-filtered { width: auto; padding: 0 9px; border-radius: 14px; }
 .column-add { flex: 0 0 auto; font-size: 1.2rem; line-height: 1; }
-.task-list { display: flex; min-height: 160px; flex: 1; flex-direction: column; gap: 12px; padding: 15px; transition: background-color 130ms ease, outline-color 130ms ease; }
+.task-list { position: relative; display: flex; min-height: 160px; flex: 1; flex-direction: column; gap: 12px; padding: 15px; transition: background-color 130ms ease, outline-color 130ms ease; }
 .task-list.is-drag-over { outline: 3px dashed var(--column-color); outline-offset: -7px; background: color-mix(in srgb, var(--column-color) 9%, transparent); }
 .board-empty { display: grid; grid-column: 1 / -1; justify-items: center; gap: 16px; padding: 60px 20px; color: var(--text-2); text-align: center; }
 .board-empty p { margin: 0; max-width: 46ch; line-height: 1.5; }
@@ -278,8 +278,7 @@ h1 { min-width: 0; margin-bottom: 0; overflow-wrap: anywhere; font-family: Georg
 
 /* Entries ------------------------------------------------------------------- */
 .ticket { display: flex; height: 190px; flex-direction: column; overflow: hidden; border: 1px solid var(--card-border); border-radius: 7px; background: var(--surface); box-shadow: 0 2px 0 var(--card-shadow); }
-.ticket.is-drop-before { position: relative; }
-.ticket.is-drop-before::before { position: absolute; z-index: 1; top: -8px; right: 0; left: 0; height: 4px; content: ''; border-radius: 3px; background: var(--focus); }
+.task-list.has-drop-line::after { position: absolute; z-index: 2; top: var(--drop-line-y, 0); right: 15px; left: 15px; height: 4px; content: ''; border-radius: 3px; background: var(--focus); pointer-events: none; }
 .ticket.is-critical { border: 2px solid var(--danger); box-shadow: 0 2px 0 var(--danger-shadow); }
 .ticket[draggable="true"] { cursor: grab; }
 .ticket[draggable="true"]:active { cursor: grabbing; }
