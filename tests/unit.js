@@ -342,9 +342,24 @@
     equal(result.state.projects[0].tasks[0].columnId, 'in-work');
   });
 
-  test('Modell: fehlendes Projekt "Allgemein" wird ergänzt und steht vorne', () => {
-    const result = model.normalizeState({ projects: [{ id: 'p', title: 'Website', columns: [], tasks: [] }] });
-    equal(result.state.projects.map((project) => project.id), ['general', 'p']);
+  test('Modell: Projekte behalten ihre Reihenfolge, "Allgemein" muss nicht vorne stehen', () => {
+    const result = model.normalizeState({ activeProjectId: 'fehlt', projects: [
+      { id: 'p', title: 'Website', columns: [], tasks: [] },
+      { id: 'general', title: 'General', columns: [], tasks: [] }
+    ] });
+    equal(result.state.projects.map((project) => project.id), ['p', 'general']);
+    equal(result.state.activeProjectId, 'p');
+    equal(result.report.repaired, 0);
+  });
+
+  test('Modell: ohne "Allgemein" wird nichts ergänzt, ein Board ohne Projekte bleibt leer', () => {
+    const without = model.normalizeState({ projects: [{ id: 'p', title: 'Website', columns: [], tasks: [] }] });
+    equal(without.state.projects.map((project) => project.id), ['p']);
+    equal(without.state.activeProjectId, 'p');
+    const empty = model.normalizeState({ activeProjectId: 'general', projects: [] });
+    equal(empty.state.projects, []);
+    equal(empty.state.activeProjectId, null);
+    equal(empty.report.repaired + empty.report.skipped, 0);
   });
 
   // --- Speicher ---------------------------------------------------------------

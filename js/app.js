@@ -6,7 +6,7 @@
   const { sanitizeDescription, linkify } = ns.sanitize;
   const model = ns.model;
   // Keep in step with "version" in package.json.
-  const APP_VERSION = '1.0.3';
+  const APP_VERSION = '1.0.5';
   const STORAGE_KEY = 'personal-kanban-board.v1';
   const MAX_IMPORT_MEGABYTES = 5;
   const INFO_NOTICE_MILLISECONDS = 6000;
@@ -16,7 +16,12 @@
   const IS_MAC = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform || navigator.platform || '');
   const board = $('.board');
   const projectTabs = $('#project-tabs');
+  const deleteProjectButton = $('#delete-project');
   const projectActions = $('#project-actions');
+  const projectBar = $('.project-bar');
+  const filterBar = $('#filter-bar');
+  const createStoryButton = $('#create-story');
+  const createColumnButton = $('#create-column');
   const filterChips = $('#filter-chips');
   const priorityChips = $('#priority-chips');
   const dueChips = $('#due-chips');
@@ -90,11 +95,18 @@
   }
 
   function getProject(projectId = state.activeProjectId) {
-    return findProject(state, projectId) || findProject(state, model.GENERAL_PROJECT_ID);
+    // Null when the board has no project at all.
+    return findProject(state, projectId) || state.projects[0] || null;
+  }
+
+  // The default project shows its name in the chosen language, as long as it
+  // still has its original name. Once renamed it shows the own name.
+  function isDefaultGeneral(project) {
+    return project.id === model.GENERAL_PROJECT_ID && project.title === 'General';
   }
 
   function projectTitle(project) {
-    return project.id === model.GENERAL_PROJECT_ID ? t('generalProject') : project.title;
+    return isDefaultGeneral(project) ? t('generalProject') : project.title;
   }
 
   function entryColumnId(project) {
@@ -682,7 +694,8 @@
   // Timer in the read view of an entry.
   function renderViewTimer() {
     if (!viewDialog.open) return;
-    const task = getProject().tasks.find((item) => item.id === viewDialog.dataset.taskId);
+    const project = getProject();
+    const task = project ? project.tasks.find((item) => item.id === viewDialog.dataset.taskId) : null;
     viewTimer.hidden = !state.timeTracking || !task;
     if (viewTimer.hidden) return;
     const running = isRunning(task);
@@ -751,6 +764,7 @@
     heading.dataset.id = task.id;
     heading.tabIndex = 0;
     heading.setAttribute('role', 'button');
+    heading.setAttribute('aria-keyshortcuts', 'Shift+ArrowLeft Shift+ArrowRight');
     heading.textContent = task.title;
     main.append(meta, heading);
     if (task.description) {
@@ -764,20 +778,13 @@
 
     const footer = document.createElement('footer');
     footer.className = 'ticket-actions';
-    const currentIndex = project.columns.findIndex((column) => column.id === task.columnId);
-    const moveActions = document.createElement('div');
-    moveActions.className = 'move-actions';
-    moveActions.append(
-      createButton(t('moveTaskLeft'), '<', 'move-task-left', task.id, 'icon-button', currentIndex === 0),
-      createButton(t('moveTaskRight'), '>', 'move-task-right', task.id, 'icon-button', currentIndex === project.columns.length - 1)
-    );
     const editActions = document.createElement('div');
     editActions.className = 'move-actions';
     editActions.append(
       createButton(t('editStory'), t('edit'), 'edit-task', task.id, 'ticket-text-button'),
       createButton(t('deleteTaskConfirm', { title: task.title }), t('delete'), 'delete-task', task.id, 'ticket-text-button delete-button')
     );
-    footer.append(moveActions, editActions);
+    footer.append(editActions);
     ticket.append(main);
     if (state.timeTracking) ticket.append(createTimerRow(task));
     ticket.append(footer);
@@ -787,6 +794,7 @@
   function createColumn(project, column, index) {
     const section = document.createElement('section');
     section.className = 'column';
+    section.dataset.columnId = column.id;
     section.style.setProperty('--column-color', model.normalizeColor(column.color, index));
     // Ids from storage may contain any character, so the element id uses the position.
     const titleId = `column-heading-${index}`;
@@ -796,6 +804,14 @@
     header.className = 'column-header';
     const headingGroup = document.createElement('div');
     headingGroup.className = 'column-heading';
+    // The column is moved by dragging its heading, or with the arrow keys while
+    // the heading has the keyboard focus. The + button stays outside the dragged
+    // part: a button inside a draggable element does not receive clicks
+    // reliably in every browser.
+    headingGroup.draggable = true;
+    headingGroup.tabIndex = 0;
+    headingGroup.title = t('dragColumnHint');
+    headingGroup.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight');
     const heading = document.createElement('h2');
     heading.id = titleId;
     heading.textContent = column.title;
@@ -826,12 +842,6 @@
 
     const footer = document.createElement('footer');
     footer.className = 'column-footer';
-    const orderActions = document.createElement('div');
-    orderActions.className = 'move-actions';
-    orderActions.append(
-      createButton(t('moveColumnLeft'), '<', 'move-column-left', column.id, 'icon-button', index === 0),
-      createButton(t('moveColumnRight'), '>', 'move-column-right', column.id, 'icon-button', index === project.columns.length - 1)
-    );
     const columnActions = document.createElement('div');
     columnActions.className = 'column-actions';
     columnActions.append(
@@ -839,7 +849,7 @@
       createButton(t('clearColumnLabel', { title: column.title }), t('clearColumn'), 'clear-column', column.id, 'ticket-text-button delete-button', tasks.length === 0),
       createButton(t('deleteColumnConfirm', { title: column.title }), t('delete'), 'delete-column', column.id, 'ticket-text-button delete-button', project.columns.length === 1)
     );
-    footer.append(orderActions, columnActions);
+    footer.append(columnActions);
     section.append(header, list, footer);
     return section;
   }
@@ -852,7 +862,7 @@
   function render() {
     const project = getProject();
     projectTabs.replaceChildren(...state.projects.map((item) => {
-      const selected = item.id === project.id;
+      const selected = Boolean(project) && item.id === project.id;
       const tab = document.createElement('button');
       tab.type = 'button';
       tab.className = 'project-tab';
@@ -863,12 +873,35 @@
       tab.setAttribute('aria-controls', 'board');
       tab.tabIndex = selected ? 0 : -1;
       tab.textContent = `${projectTitle(item)} (${openTaskCount(item)})`;
+      tab.setAttribute('aria-keyshortcuts', 'Shift+ArrowLeft Shift+ArrowRight');
       return tab;
     }));
-    board.setAttribute('aria-labelledby', `project-tab-${state.projects.indexOf(project)}`);
     board.classList.toggle('has-timers', state.timeTracking);
     document.querySelectorAll('[data-time-tracking]').forEach((button) => button.setAttribute('aria-pressed', String((button.dataset.timeTracking === 'on') === state.timeTracking)));
-    projectActions.hidden = project.id === model.GENERAL_PROJECT_ID;
+    // Without any project there is nothing to filter, edit or fill. The board
+    // shows a hint with a button to create a project.
+    projectActions.hidden = !project;
+    projectBar.hidden = !project;
+    filterBar.hidden = !project;
+    createStoryButton.disabled = !project;
+    createColumnButton.disabled = !project;
+    if (!project) {
+      board.removeAttribute('aria-labelledby');
+      const empty = document.createElement('div');
+      empty.className = 'board-empty';
+      const text = document.createElement('p');
+      text.textContent = t('noProjects');
+      const create = document.createElement('button');
+      create.type = 'button';
+      create.className = 'primary-button';
+      create.dataset.action = 'create-project';
+      create.textContent = t('createProject');
+      empty.append(text, create);
+      board.replaceChildren(empty);
+      renderViewTimer();
+      return;
+    }
+    board.setAttribute('aria-labelledby', `project-tab-${state.projects.indexOf(project)}`);
     renderFilterBar(project);
     board.replaceChildren(...project.columns.map((column, index) => createColumn(project, column, index)));
     compactEntryHeaders();
@@ -966,6 +999,33 @@
     openTaskFromTitle(title);
   });
 
+  // Shift with the left or right arrow key on a focused entry title moves the
+  // entry one column. Entries are moved with the mouse by drag and drop; this
+  // is the way without a mouse. The focus stays on the moved entry.
+  board.addEventListener('keydown', (event) => {
+    const title = event.target.closest('.ticket-title');
+    if (!title || !event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const taskId = title.dataset.id;
+    moveTask(taskId, event.key === 'ArrowLeft' ? -1 : 1);
+    const moved = [...board.querySelectorAll('.ticket-title')].find((item) => item.dataset.id === taskId);
+    if (moved) moved.focus();
+  });
+
+  // Arrow keys on a focused column heading move the column. Afterwards the
+  // focus stays on the heading of the moved column.
+  board.addEventListener('keydown', (event) => {
+    const heading = event.target.closest('.column-heading');
+    if (!heading || event.target !== heading || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const columnId = heading.closest('.column').dataset.columnId;
+    moveColumn(columnId, event.key === 'ArrowLeft' ? -1 : 1);
+    const moved = [...board.querySelectorAll('.column')].find((item) => item.dataset.columnId === columnId);
+    if (moved) moved.querySelector('.column-heading').focus();
+  });
+
   let compactFrame = 0;
   new ResizeObserver(() => {
     cancelAnimationFrame(compactFrame);
@@ -1001,6 +1061,7 @@
   // columnId: column for a new entry, from the "+" button of a column.
   function openStoryDialog(task = null, columnId = null) {
     const project = getProject();
+    if (!project) return;
     storyError.textContent = '';
     storyForm.reset();
     savedEditorRange = null;
@@ -1027,6 +1088,7 @@
 
   function openColumnDialog(column = null) {
     const project = getProject();
+    if (!project) return;
     columnError.textContent = '';
     columnForm.reset();
     columnDialog.dataset.projectId = project.id;
@@ -1060,7 +1122,7 @@
     projectError.textContent = '';
     projectForm.reset();
     projectIdInput.value = project ? project.id : '';
-    projectTitleInput.value = project ? project.title : '';
+    projectTitleInput.value = project ? projectTitle(project) : '';
     projectDialogTitle.textContent = project ? t('editProject') : t('newProject');
     saveProjectButton.textContent = project ? t('save') : t('createProject');
     showDialog(projectDialog, projectTitleInput);
@@ -1071,19 +1133,43 @@
 
   function deleteProject() {
     const project = getProject();
-    if (project.id === model.GENERAL_PROJECT_ID) return;
-    if (!confirm(tCount('deleteProjectConfirm', project.tasks.length, { title: project.title }))) return;
+    if (!project) return;
+    if (!confirm(tCount('deleteProjectConfirm', project.tasks.length, { title: projectTitle(project) }))) return;
     commit((draft) => {
-      draft.projects = draft.projects.filter((item) => item.id !== project.id);
-      draft.activeProjectId = model.GENERAL_PROJECT_ID;
+      const index = draft.projects.findIndex((item) => item.id === project.id);
+      if (index < 0) return;
+      draft.projects.splice(index, 1);
+      // The tab to the left of the deleted one opens, or the first tab.
+      // After the last project the board is empty.
+      const next = draft.projects[Math.max(0, index - 1)];
+      draft.activeProjectId = next ? next.id : null;
+    });
+  }
+
+  // Puts a project tab at the given position.
+  function moveProjectTo(projectId, targetIndex) {
+    const index = state.projects.findIndex((project) => project.id === projectId);
+    if (index < 0 || targetIndex < 0 || targetIndex >= state.projects.length || targetIndex === index) return;
+    commit((draft) => {
+      const from = draft.projects.findIndex((project) => project.id === projectId);
+      if (from < 0) return;
+      const [project] = draft.projects.splice(from, 1);
+      draft.projects.splice(Math.min(targetIndex, draft.projects.length), 0, project);
     });
   }
 
   function moveColumn(columnId, offset) {
     const project = getProject();
     const index = project.columns.findIndex((column) => column.id === columnId);
-    const targetIndex = index + offset;
-    if (index < 0 || targetIndex < 0 || targetIndex >= project.columns.length) return;
+    moveColumnTo(columnId, index + offset);
+  }
+
+  // Puts a column at the given position. Nothing happens if the position is
+  // outside the board or the column stays where it is.
+  function moveColumnTo(columnId, targetIndex) {
+    const project = getProject();
+    const index = project.columns.findIndex((column) => column.id === columnId);
+    if (index < 0 || targetIndex < 0 || targetIndex >= project.columns.length || targetIndex === index) return;
     commit((draft) => {
       const columns = findProject(draft, project.id).columns;
       const [column] = columns.splice(index, 1);
@@ -1455,19 +1541,21 @@
     const normalizedTitle = title.toLocaleLowerCase();
     const duplicate = state.projects.some((project) => project.id !== projectId &&
       (project.title.toLocaleLowerCase() === normalizedTitle ||
-        (project.id === model.GENERAL_PROJECT_ID && ['general', 'allgemein'].includes(normalizedTitle))));
+        (isDefaultGeneral(project) && ['general', 'allgemein'].includes(normalizedTitle))));
     if (duplicate) {
       projectError.textContent = t('duplicateProject');
       projectTitleInput.focus();
       return;
     }
-    if (projectId && (projectId === model.GENERAL_PROJECT_ID || !findProject(state, projectId))) {
+    if (projectId && !findProject(state, projectId)) {
       projectError.textContent = t('projectMissing');
       return;
     }
     const saved = commit((draft) => {
       if (projectId) {
-        findProject(draft, projectId).title = title;
+        const project = findProject(draft, projectId);
+        // The default project keeps its language-dependent name if it was saved unchanged.
+        if (!(isDefaultGeneral(project) && title === t('generalProject'))) project.title = title;
         return;
       }
       const project = { id: `project-${model.createId()}`, title, ...model.defaultBoard() };
@@ -1493,7 +1581,9 @@
   $('#cancel-story').addEventListener('click', () => closeDialog(storyDialog));
   $('#create-project').addEventListener('click', () => openProjectDialog());
   $('#cancel-project').addEventListener('click', () => closeDialog(projectDialog));
-  $('#edit-project').addEventListener('click', () => openProjectDialog(getProject()));
+  $('#edit-project').addEventListener('click', () => {
+    if (getProject()) openProjectDialog(getProject());
+  });
   $('#delete-project').addEventListener('click', deleteProject);
   $('#create-column').addEventListener('click', () => openColumnDialog());
   $('#cancel-column').addEventListener('click', () => closeDialog(columnDialog));
@@ -1520,8 +1610,8 @@
 
   filterChips.addEventListener('click', (event) => {
     const chip = event.target.closest('[data-filter]');
-    if (!chip) return;
     const project = getProject();
+    if (!chip || !project) return;
     const value = chip.dataset.filter;
     // "All" resets types and priorities; the search stays.
     if (value === 'all') {
@@ -1534,8 +1624,8 @@
   });
 
   dueChips.addEventListener('click', (event) => {
-    if (!event.target.closest('[data-due-filter]')) return;
     const project = getProject();
+    if (!event.target.closest('[data-due-filter]') || !project) return;
     setFilter(project.id, { due: !projectFilter(project).due });
     const again = dueChips.querySelector('[data-due-filter]');
     if (again) again.focus();
@@ -1543,8 +1633,8 @@
 
   priorityChips.addEventListener('click', (event) => {
     const chip = event.target.closest('[data-priority-filter]');
-    if (!chip) return;
     const project = getProject();
+    if (!chip || !project) return;
     const value = chip.dataset.priorityFilter;
     setFilter(project.id, { priorities: toggle(projectFilter(project).priorities, value) });
     const again = [...priorityChips.querySelectorAll('[data-priority-filter]')].find((item) => item.dataset.priorityFilter === value);
@@ -1567,6 +1657,7 @@
   let searchSaveTimer = null;
   searchInput.addEventListener('input', () => {
     const project = getProject();
+    if (!project) return;
     const search = searchInput.value.slice(0, model.LIMITS.search);
     project.filter = model.normalizeFilter({ ...project.filter, search });
     render();
@@ -1580,7 +1671,7 @@
   });
 
   sortSelect.addEventListener('change', () => {
-    if (model.SORT_KEYS.includes(sortSelect.value)) setFilter(getProject().id, { sort: sortSelect.value });
+    if (getProject() && model.SORT_KEYS.includes(sortSelect.value)) setFilter(getProject().id, { sort: sortSelect.value });
   });
 
   searchClear.addEventListener('click', () => {
@@ -1632,14 +1723,104 @@
 
   projectTabs.addEventListener('click', (event) => {
     const tab = event.target.closest('[data-project-id]');
+    // The click the browser sends right after a finished drag is no click on a tab.
+    if (suppressTabClick) {
+      suppressTabClick = false;
+      return;
+    }
     if (tab) activateProject(tab.dataset.projectId, true);
   });
 
+  // Moving project tabs with the mouse. The tabs are buttons, and Firefox does
+  // not drag buttons with the browser's own drag and drop. So the drag is done
+  // with pointer events, which behave the same in every browser. A drag starts
+  // only after the pointer moved a few pixels; a plain click opens the tab.
+  const TAB_DRAG_TOLERANCE = 6;
+  let tabDrag = null;
+  let suppressTabClick = false;
+
+  function clearTabDropIndicators() {
+    projectTabs.querySelectorAll('.is-tab-drop-before, .is-tab-drop-after, .is-tab-dragging')
+      .forEach((tab) => tab.classList.remove('is-tab-drop-before', 'is-tab-drop-after', 'is-tab-dragging'));
+  }
+
+  // The tab under the pointer and whether the dragged tab goes before or after it.
+  function tabDropTarget(x, y) {
+    const element = document.elementFromPoint(x, y);
+    const tab = element ? element.closest('.project-tab') : null;
+    if (!tab || !projectTabs.contains(tab)) return null;
+    const bounds = tab.getBoundingClientRect();
+    return { tab, position: x < bounds.left + bounds.width / 2 ? 'before' : 'after' };
+  }
+
+  function endTabDrag() {
+    if (!tabDrag) return;
+    if (tabDrag.tab.hasPointerCapture && tabDrag.tab.hasPointerCapture(tabDrag.pointerId)) tabDrag.tab.releasePointerCapture(tabDrag.pointerId);
+    clearTabDropIndicators();
+    tabDrag = null;
+  }
+
+  projectTabs.addEventListener('pointerdown', (event) => {
+    endTabDrag();
+    suppressTabClick = false;
+    const tab = event.target.closest('.project-tab');
+    if (!tab || event.button !== 0 || event.pointerType !== 'mouse') return;
+    tabDrag = { tab, projectId: tab.dataset.projectId, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, active: false, target: null };
+  });
+
+  projectTabs.addEventListener('pointermove', (event) => {
+    if (!tabDrag || event.pointerId !== tabDrag.pointerId) return;
+    if (!tabDrag.active) {
+      if (Math.hypot(event.clientX - tabDrag.startX, event.clientY - tabDrag.startY) < TAB_DRAG_TOLERANCE) return;
+      tabDrag.active = true;
+      // The pointer may leave the tab bar; the moves still arrive here.
+      tabDrag.tab.setPointerCapture(event.pointerId);
+      tabDrag.tab.classList.add('is-tab-dragging');
+    }
+    event.preventDefault();
+    projectTabs.querySelectorAll('.is-tab-drop-before, .is-tab-drop-after').forEach((tab) => tab.classList.remove('is-tab-drop-before', 'is-tab-drop-after'));
+    const target = tabDropTarget(event.clientX, event.clientY);
+    tabDrag.target = target && target.tab !== tabDrag.tab ? target : null;
+    if (tabDrag.target) tabDrag.target.tab.classList.add(tabDrag.target.position === 'before' ? 'is-tab-drop-before' : 'is-tab-drop-after');
+  });
+
+  projectTabs.addEventListener('pointerup', (event) => {
+    if (!tabDrag || event.pointerId !== tabDrag.pointerId) return;
+    const { active, projectId, target } = tabDrag;
+    endTabDrag();
+    if (!active) return;
+    suppressTabClick = true;
+    if (!target) return;
+    const from = state.projects.findIndex((project) => project.id === projectId);
+    let index = state.projects.findIndex((project) => project.id === target.tab.dataset.projectId);
+    if (from < 0 || index < 0) return;
+    if (target.position === 'after') index += 1;
+    if (from < index) index -= 1;
+    moveProjectTo(projectId, index);
+  });
+
+  projectTabs.addEventListener('pointercancel', endTabDrag);
+  // Escape cancels a running tab drag.
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && tabDrag && tabDrag.active) {
+      endTabDrag();
+      suppressTabClick = true;
+    }
+  });
+
   // Arrow keys, Home and End move between project tabs.
+  // Shift with the left or right arrow key moves the tab itself.
   projectTabs.addEventListener('keydown', (event) => {
     const tabs = [...projectTabs.querySelectorAll('[role="tab"]')];
     const index = tabs.indexOf(event.target.closest('[role="tab"]'));
     if (index < 0) return;
+    if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault();
+      const projectId = tabs[index].dataset.projectId;
+      moveProjectTo(projectId, index + (event.key === 'ArrowLeft' ? -1 : 1));
+      activateProject(projectId, true);
+      return;
+    }
     const targets = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 };
     if (!Object.hasOwn(targets, event.key)) return;
     event.preventDefault();
@@ -1652,18 +1833,19 @@
       openTaskFromCard(event);
       return;
     }
+    if (button.dataset.action === 'create-project') {
+      openProjectDialog();
+      return;
+    }
     const project = getProject();
+    if (!project) return;
     const { action, id } = button.dataset;
-    if (action === 'move-column-left') moveColumn(id, -1);
-    if (action === 'move-column-right') moveColumn(id, 1);
     if (action === 'edit-column') {
       const column = project.columns.find((item) => item.id === id);
       if (column) openColumnDialog(column);
     }
     if (action === 'delete-column') deleteColumn(id);
     if (action === 'clear-column') clearColumn(id);
-    if (action === 'move-task-left') moveTask(id, -1);
-    if (action === 'move-task-right') moveTask(id, 1);
     if (action === 'edit-task') {
       const task = project.tasks.find((item) => item.id === id);
       if (task) openStoryDialog(task);
@@ -1737,9 +1919,87 @@
     event.preventDefault();
     list.classList.remove('is-drag-over');
     const taskId = draggedTaskId;
+    // The board is drawn again after the drop, so dragend may not arrive.
+    draggedTaskId = null;
+    lastDragEnd = Date.now();
     const target = isManualOrder(getProject()) ? getDropTarget(list, event.clientY) : null;
     clearDropIndicators();
     placeTaskAtDropPosition(taskId, list.dataset.taskList, target ? target.dataset.taskId : null);
+  });
+
+  // Drag and drop of columns by their heading. It uses its own state, so it
+  // never mixes with dragging entries: entry lists ignore a dragged column and
+  // columns ignore a dragged entry.
+  let draggedColumnId = null;
+
+  function clearColumnDropIndicators() {
+    board.querySelectorAll('.column.is-column-drop-before, .column.is-column-drop-after')
+      .forEach((column) => column.classList.remove('is-column-drop-before', 'is-column-drop-after'));
+  }
+
+  // The new position: before the column under the pointer, or after it when
+  // the pointer is on its right half.
+  function columnDropPosition(column, pointerX) {
+    const bounds = column.getBoundingClientRect();
+    return pointerX < bounds.left + bounds.width / 2 ? 'before' : 'after';
+  }
+
+  // After a drop the board is drawn again. The dragged element is then no longer
+  // part of the page, and its dragend never reaches the board. So every new
+  // drag starts with a clean state, and a drop clears it as well.
+  function endColumnDrag() {
+    board.querySelectorAll('.column.is-column-dragging').forEach((column) => column.classList.remove('is-column-dragging'));
+    clearColumnDropIndicators();
+    draggedColumnId = null;
+  }
+
+  board.addEventListener('dragstart', (event) => {
+    endColumnDrag();
+    const heading = event.target.closest && event.target.closest('.column-heading');
+    if (!heading) return;
+    // A column drag is never also an entry drag.
+    draggedTaskId = null;
+    const column = heading.closest('.column');
+    draggedColumnId = column.dataset.columnId;
+    column.classList.add('is-column-dragging');
+    event.dataTransfer.effectAllowed = 'move';
+    // Firefox only starts a drag when data is set.
+    event.dataTransfer.setData('text/plain', heading.querySelector('h2').textContent);
+  });
+
+  board.addEventListener('dragover', (event) => {
+    if (!draggedColumnId) return;
+    const column = event.target.closest('.column');
+    if (!column) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    clearColumnDropIndicators();
+    if (column.dataset.columnId === draggedColumnId) return;
+    column.classList.add(columnDropPosition(column, event.clientX) === 'before' ? 'is-column-drop-before' : 'is-column-drop-after');
+  });
+
+  board.addEventListener('drop', (event) => {
+    if (!draggedColumnId) return;
+    const column = event.target.closest('.column');
+    if (!column) return;
+    event.preventDefault();
+    const columnId = draggedColumnId;
+    const position = columnDropPosition(column, event.clientX);
+    endColumnDrag();
+    lastDragEnd = Date.now();
+    const columns = getProject().columns;
+    const from = columns.findIndex((item) => item.id === columnId);
+    let target = columns.findIndex((item) => item.id === column.dataset.columnId);
+    if (from < 0 || target < 0) return;
+    if (position === 'after') target += 1;
+    if (from < target) target -= 1;
+    moveColumnTo(columnId, target);
+  });
+
+  board.addEventListener('dragend', () => {
+    if (!draggedColumnId) return;
+    endColumnDrag();
+    lastDragEnd = Date.now();
   });
 
   // ---------------------------------------------------------------------------

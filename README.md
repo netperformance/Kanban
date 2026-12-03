@@ -10,13 +10,13 @@ The interface is available in English and German (German name: *Arbeitsboard*).
 
 ### Board
 
-- **Projects:** separate boards for different topics, shown as tabs. The project *General* always exists.
-- **Columns:** create, rename, recolour, reorder and delete. Entries in a deleted column move to the neighbouring column. Every column can also be cleared: after one confirmation, all its entries are deleted.
+- **Projects:** separate boards for different topics, shown as tabs. Drag a tab to change the order of the projects. Every project can be renamed and deleted, including *General* and the last one. A board without projects shows a button to create a new one.
+- **Columns:** create, rename, recolour and delete, and reorder them by dragging the column heading. Entries in a deleted column move to the neighbouring column. Every column can also be cleared: after one confirmation, all its entries are deleted.
 - **Done columns:** mark any column as done. The tab of each project shows how many open entries it has.
 - **Entries:** title, formatted description and one of four priorities (low, normal, high, critical). Critical entries get a red frame.
 - **Due dates:** entries due today or tomorrow are highlighted, overdue entries are marked in red. Entries in a done column are no longer highlighted.
 - **Entry types:** task (default), story, bug and idea. Each type has its own icon and label, while priorities use colour, so type and priority are never confused.
-- **Drag and drop** to move entries between and within columns, plus buttons to move them one column left or right.
+- **Drag and drop** to move entries between and within columns. Everything that can be dragged (entries, column headings, project tabs) shows a grab cursor.
 - **Read view:** a click anywhere on an entry shows the whole entry, with a button to edit it. Buttons and links on the card keep their own function, and a drag never opens anything. With the keyboard, press <kbd>Enter</kbd> on the title. Long descriptions fade out on the card.
 - **Sorting:** show the entries of all columns in your own order (drag and drop), by due date or by priority. Sorting only changes the view; your own order is kept. Each project remembers its choice.
 - **Touch screens:** on tablets and phones, press and hold an entry for a moment, then drag it with your finger. The page scrolls along at the top and bottom edge. A short swipe still scrolls as usual.
@@ -60,7 +60,7 @@ The interface is available in English and German (German name: *Arbeitsboard*).
 
 ### Accessibility
 
-- Almost everything works with the keyboard: entries open with <kbd>Enter</kbd> on their title, move to another column with the arrow buttons, and project tabs support the arrow keys, <kbd>Home</kbd> and <kbd>End</kbd>. Changing the order within a column needs a mouse or a finger.
+- Almost everything works with the keyboard: entries open with <kbd>Enter</kbd> on their title and move to the next column with <kbd>Shift</kbd> and <kbd>←</kbd> or <kbd>→</kbd>, columns move with <kbd>←</kbd> and <kbd>→</kbd> while their heading has the focus, and project tabs support the arrow keys, <kbd>Home</kbd> and <kbd>End</kbd>; <kbd>Shift</kbd> with <kbd>←</kbd> or <kbd>→</kbd> moves the selected tab. Changing the order within a column needs a mouse or a finger.
 - <kbd>Esc</kbd> closes every dialog.
 - Buttons and regions have accessible labels; reduced motion settings are respected.
 

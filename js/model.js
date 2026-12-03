@@ -288,13 +288,8 @@
       return null;
     }
 
-    const generalIndex = projects.findIndex((project) => project.id === GENERAL_PROJECT_ID);
-    if (generalIndex < 0) {
-      if (projects.length > 0) report.repaired += 1;
-      projects.unshift({ id: GENERAL_PROJECT_ID, title: 'General', ...defaultBoard() });
-    } else if (generalIndex > 0) {
-      projects.unshift(...projects.splice(generalIndex, 1));
-    }
+    // Every project can be moved and deleted, so the stored order stays as it
+    // is. A board without any project is allowed and stays empty.
 
     const projectIds = new Set(projects.map((project) => project.id));
     // Version 7 stored "system" as the default scheme. Since version 8 the default
@@ -313,7 +308,7 @@
         boardName: normalizeBoardName(candidate.boardName),
         // Timer on the entries; off unless switched on in the settings.
         timeTracking: candidate.timeTracking === true,
-        activeProjectId: projectIds.has(candidate.activeProjectId) ? candidate.activeProjectId : GENERAL_PROJECT_ID,
+        activeProjectId: projectIds.has(candidate.activeProjectId) ? candidate.activeProjectId : (projects.length ? projects[0].id : null),
         projects
       },
       report

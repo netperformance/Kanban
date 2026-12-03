@@ -70,7 +70,10 @@ test('Neues Board startet auf Englisch', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('#create-story')).toHaveText('+ New entry');
   await expect(page.locator('#open-settings')).toHaveText('Settings');
+  // The first start never shows an empty board: the project General exists with its columns.
   await expect(page.locator('.project-tab')).toHaveText('General (0)');
+  await expect(page.locator('.board-empty')).toHaveCount(0);
+  await expect(page.locator('.column')).not.toHaveCount(0);
   await expect(page.locator('.empty-state').first()).toHaveText('No entries in this column.');
   await expect(page.locator('.filter-status')).toHaveText('No entries yet');
   await createStory(page, 'Erster');
@@ -575,6 +578,185 @@ test('Tickets lassen sich per Drag and Drop verschieben', async ({ page }) => {
   await expect(page.locator('dialog[open]')).toHaveCount(0);
 });
 
+test('Spalten lassen sich am Kopf per Drag and Drop und mit den Pfeiltasten verschieben', async ({ page }) => {
+  const state = boardState([{ id: 'a', title: 'Eintrag', description: '', columnId: 'backlog' }]);
+  state.projects[0].columns.push({ id: 'review', title: 'Review', color: '#2f6fb3', done: false });
+  await openBoard(page, state);
+  const order = async () => (await stored(page)).projects[0].columns.map((column) => column.id);
+  // The arrow buttons in the footer are gone.
+  await expect(page.locator('[data-action^="move-column"]')).toHaveCount(0);
+
+  // Drag the first column onto the right half of the last column: it goes to the end.
+  const source = await page.locator('.column[data-column-id=backlog] .column-heading').boundingBox();
+  const target = await page.locator('.column[data-column-id=review]').boundingBox();
+  await page.mouse.move(source.x + 10, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(source.x + 40, source.y + 20, { steps: 5 });
+  await page.mouse.move(target.x + target.width * 0.75, target.y + 200, { steps: 10 });
+  await page.mouse.up();
+  expect(await order()).toEqual(['done', 'review', 'backlog']);
+  // The grab area is the whole header except the + button: its left edge and the empty space count too.
+  const header = await page.locator('.column[data-column-id=done] .column-header').boundingBox();
+  const grabArea = await page.locator('.column[data-column-id=done] .column-heading').boundingBox();
+  const add = await page.locator('.column[data-column-id=done] .column-add').boundingBox();
+  expect(grabArea.x).toBeLessThanOrEqual(header.x + 1);
+  expect(grabArea.y).toBeLessThanOrEqual(header.y + 1);
+  expect(grabArea.height).toBeGreaterThanOrEqual(header.height - 2);
+  expect(grabArea.x + grabArea.width).toBeGreaterThanOrEqual(add.x - 14);
+  // The entry moved with its column, and no dialog opened.
+  expect((await stored(page)).projects[0].tasks[0].columnId).toBe('backlog');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+  // Drag the last column onto the left half of the first column: it goes to the front.
+  const again = await page.locator('.column[data-column-id=backlog] .column-heading').boundingBox();
+  const first = await page.locator('.column[data-column-id=done]').boundingBox();
+  await page.mouse.move(again.x + 10, again.y + again.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(again.x - 30, again.y + 20, { steps: 5 });
+  await page.mouse.move(first.x + first.width * 0.25, first.y + 200, { steps: 10 });
+  await page.mouse.up();
+  expect(await order()).toEqual(['backlog', 'done', 'review']);
+  await expect(page.locator('.is-column-drop-before, .is-column-drop-after, .is-column-dragging')).toHaveCount(0);
+
+  // An entry dropped on a column heading does not move the column.
+  const ticket = await page.locator('.ticket[data-task-id=a] h3').boundingBox();
+  const heading = await page.locator('.column[data-column-id=review] .column-heading').boundingBox();
+  await page.mouse.move(ticket.x + 20, ticket.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(ticket.x + 60, ticket.y + 10, { steps: 5 });
+  await page.mouse.move(heading.x + 10, heading.y + heading.height / 2, { steps: 10 });
+  await page.mouse.up();
+  expect(await order()).toEqual(['backlog', 'done', 'review']);
+
+  // Keyboard: arrow keys on the focused heading move the column, the focus stays on it.
+  await page.locator('.column[data-column-id=backlog] .column-heading').focus();
+  await page.keyboard.press('ArrowRight');
+  expect(await order()).toEqual(['done', 'backlog', 'review']);
+  await expect(page.locator('.column[data-column-id=backlog] .column-heading')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  expect(await order()).toEqual(['backlog', 'done', 'review']);
+
+  // The + button in the column header still creates an entry in that column.
+  await page.locator('.column[data-column-id=review] .column-add').click();
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+});
+
+function projectsState() {
+  const state = boardState([{ id: 'a', title: 'Eintrag', description: '', columnId: 'backlog' }]);
+  const columns = state.projects[0].columns;
+  state.projects.push(
+    { id: 'p1', title: 'Website', columns, tasks: [] },
+    { id: 'p2', title: 'Umzug', columns, tasks: [] }
+  );
+  return state;
+}
+
+async function dragTab(page, fromId, toId, side) {
+  const source = await page.locator(`.project-tab[data-project-id=${fromId}]`).boundingBox();
+  const target = await page.locator(`.project-tab[data-project-id=${toId}]`).boundingBox();
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(source.x + source.width / 2 + 10, source.y + source.height / 2, { steps: 3 });
+  await page.mouse.move(target.x + target.width * (side === 'before' ? 0.2 : 0.8), target.y + target.height / 2, { steps: 10 });
+  await page.mouse.up();
+}
+
+test('Projektreiter lassen sich per Drag and Drop und mit Umschalt+Pfeiltaste verschieben, auch der erste', async ({ page }) => {
+  await openBoard(page, projectsState());
+  const order = async () => (await stored(page)).projects.map((project) => project.id);
+  // The first tab moves to the end.
+  await dragTab(page, 'general', 'p2', 'after');
+  expect(await order()).toEqual(['p1', 'p2', 'general']);
+  // A drag is no click: the open project stays the same.
+  expect((await stored(page)).activeProjectId).toBe('general');
+  await expect(page.locator('.is-tab-drop-before, .is-tab-drop-after, .is-tab-dragging')).toHaveCount(0);
+  // The last tab moves to the front.
+  await dragTab(page, 'p2', 'p1', 'before');
+  expect(await order()).toEqual(['p2', 'p1', 'general']);
+  // A plain click still opens a project.
+  await page.locator('.project-tab[data-project-id=p1]').click();
+  expect((await stored(page)).activeProjectId).toBe('p1');
+  // Keyboard: Shift+Arrow moves the tab, the focus stays on it.
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect(await order()).toEqual(['p1', 'p2', 'general']);
+  await expect(page.locator('.project-tab[data-project-id=p1]')).toBeFocused();
+  // The order stays after reloading.
+  await page.reload();
+  await expect(page.locator('.project-tab')).toHaveText(['Website (0)', 'Umzug (0)', 'Allgemein (1)']);
+});
+
+test('Projekte: jedes Projekt ist löschbar und umbenennbar, auch das letzte', async ({ page }) => {
+  await openBoard(page, projectsState());
+  const ids = async () => (await stored(page)).projects.map((project) => project.id);
+  // The default project can be edited; its name is shown in the chosen language.
+  await expect(page.locator('#edit-project')).toBeVisible();
+  await page.click('#edit-project');
+  await expect(page.locator('#project-title')).toHaveValue('Allgemein');
+  await page.fill('#project-title', 'Privat');
+  await page.click('#project-form button[type=submit]');
+  await expect(page.locator('.project-tab').first()).toHaveText('Privat (1)');
+  // The default project can be deleted; the tab to its left or the first tab opens.
+  await page.click('#delete-project');
+  expect(await ids()).toEqual(['p1', 'p2']);
+  expect((await stored(page)).activeProjectId).toBe('p1');
+  await page.locator('.project-tab[data-project-id=p2]').click();
+  await page.click('#delete-project');
+  expect(await ids()).toEqual(['p1']);
+  expect((await stored(page)).activeProjectId).toBe('p1');
+  // The last project can be deleted too; the board is empty then.
+  await page.click('#delete-project');
+  expect(await ids()).toEqual([]);
+  expect((await stored(page)).activeProjectId).toBeNull();
+  await expect(page.locator('.project-tab')).toHaveCount(0);
+  await expect(page.locator('.board-empty')).toBeVisible();
+  await expect(page.locator('#filter-bar')).toBeHidden();
+  await expect(page.locator('#project-actions')).toBeHidden();
+  await expect(page.locator('#create-story')).toBeDisabled();
+  await expect(page.locator('#create-column')).toBeDisabled();
+  // Ctrl+Enter opens no entry dialog without a project.
+  await page.keyboard.press('Control+Enter');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  // After reloading the board stays empty, no default project comes back.
+  await page.reload();
+  await expect(page.locator('.board-empty')).toBeVisible();
+  expect(await ids()).toEqual([]);
+  // The button in the empty board creates a new project with columns.
+  await page.locator('.board-empty button').click();
+  await page.fill('#project-title', 'Neu');
+  await page.click('#project-form button[type=submit]');
+  await expect(page.locator('.project-tab')).toHaveText(['Neu (0)']);
+  await expect(page.locator('.board-empty')).toHaveCount(0);
+  await expect(page.locator('.column')).not.toHaveCount(0);
+  await expect(page.locator('#create-story')).toBeEnabled();
+});
+
+test('Einträge: keine Pfeilknöpfe mehr, Umschalt+Pfeiltaste verschiebt in die Nachbarspalte', async ({ page }) => {
+  await openBoard(page, boardState([{ id: 'a', title: 'Tastatur', description: '', columnId: 'backlog' }]));
+  await expect(page.locator('[data-action^="move-task"]')).toHaveCount(0);
+  const column = async () => (await stored(page)).projects[0].tasks[0].columnId;
+  await page.locator('.ticket[data-task-id=a] .ticket-title').focus();
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect(await column()).toBe('backlog');
+  await page.keyboard.press('Shift+ArrowRight');
+  expect(await column()).toBe('done');
+  await expect(page.locator('.ticket[data-task-id=a] .ticket-title')).toBeFocused();
+  await page.keyboard.press('Shift+ArrowLeft');
+  expect(await column()).toBe('backlog');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+});
+
+test('Mauszeiger: Greifhand bei allem, was sich ziehen lässt, Zeigefinger bei Knöpfen', async ({ page }) => {
+  await openBoard(page, boardState([{ id: 'a', title: 'Zeiger', description: 'Text https://example.org', columnId: 'backlog' }]));
+  const cursor = (selector) => page.locator(selector).first().evaluate((element) => getComputedStyle(element).cursor);
+  for (const selector of ['.ticket', '.ticket-title', '.ticket-description', '.ticket-meta', '.column-heading', '.project-tab']) {
+    expect(await cursor(selector), selector).toBe('grab');
+  }
+  for (const selector of ['.ticket-actions button', '.column-add', '.ticket-description a', '#create-story']) {
+    expect(await cursor(selector), selector).toBe('pointer');
+  }
+});
+
 // --- Fälligkeitsdatum, Suche, Anlegen in einer Spalte, Farbschema -------------
 
 function isoDate(offsetDays) {
@@ -863,10 +1045,9 @@ test('Ansehen: Klick auf die ganze Karte öffnet den Eintrag, Fußleiste und abg
     await page.keyboard.press('Escape');
     await expect(page.locator('#view-dialog')).toHaveJSProperty('open', false);
   }
-  // Empty space in the footer between the buttons opens nothing.
+  // Empty space in the footer next to the buttons opens nothing.
   const footer = await page.locator('.ticket-actions').boundingBox();
-  const arrows = await page.locator('.ticket-actions .move-actions').first().boundingBox();
-  await page.mouse.click(arrows.x + arrows.width + 10, footer.y + footer.height / 2);
+  await page.mouse.click(footer.x + 10, footer.y + footer.height / 2);
   // A drag that starts on the title or on the description and ends in the same column opens nothing.
   for (const area of ['.ticket-title', '.ticket-description']) {
     const box = await page.locator(area).boundingBox();
@@ -1118,9 +1299,10 @@ test('Zeiterfassung: in einer Erledigt-Spalte hält der Timer an und behält die
     expect(data.timeSpent, id).toBeGreaterThanOrEqual(atLeast);
   };
 
-  // With the arrow button.
+  // With the keyboard.
   await openBoard(page, boardState([running('a', 30)], { timeTracking: true }));
-  await page.click('[data-action=move-task-right][data-id=a]');
+  await page.locator('.ticket[data-task-id=a] .ticket-title').focus();
+  await page.keyboard.press('Shift+ArrowRight');
   await expectPaused('a', 90000);
   await expect(page.locator('.ticket[data-task-id=a]')).not.toHaveClass(/is-timing/);
 
