@@ -41,6 +41,11 @@
   const viewTimerValue = $('#view-timer-value');
   const viewTimerToggle = $('#view-timer-toggle');
   const viewTimerReset = $('#view-timer-reset');
+  const confirmDialog = $('#confirm-dialog');
+  const confirmTitle = $('#confirm-title');
+  const confirmMessage = $('#confirm-message');
+  const confirmCancel = $('#confirm-cancel');
+  const confirmOk = $('#confirm-ok');
   const storyDialog = $('#story-dialog');
   const storyForm = $('#story-form');
   const storyIdInput = $('#task-id');
@@ -629,10 +634,15 @@
   }
 
   // Sets the tracked time back to zero and stops the timer, after a question.
-  function resetTimer(taskId) {
+  async function resetTimer(taskId) {
     const task = findTaskInAll(state, taskId);
     if (!task || (model.trackedTime(task) === 0 && !isRunning(task))) return;
-    if (!confirm(t('resetTimerConfirm', { title: task.title, time: model.formatDuration(model.trackedTime(task)) }))) return;
+    const confirmed = await askConfirm({
+      title: t('resetTimer'),
+      message: t('resetTimerConfirm', { title: task.title, time: model.formatDuration(model.trackedTime(task)) }),
+      confirmLabel: t('resetLabel')
+    });
+    if (!confirmed || !findTaskInAll(state, taskId)) return;
     commit((draft) => {
       const target = findTaskInAll(draft, taskId);
       if (!target) return;
@@ -1035,6 +1045,40 @@
   // ---------------------------------------------------------------------------
   // Dialogs
 
+  // Own question before deleting or replacing something, in the look of the
+  // board instead of the plain browser window. Returns a promise: true when
+  // confirmed, false when cancelled with the button, Escape or a click beside
+  // the window. The focus starts on Cancel, so a hasty Enter deletes nothing.
+  let confirmResolve = null;
+
+  function askConfirm({ title, message, confirmLabel }) {
+    if (confirmResolve) finishConfirm(false);
+    confirmTitle.textContent = title;
+    confirmMessage.textContent = message;
+    confirmOk.textContent = confirmLabel;
+    confirmDialog.showModal();
+    confirmCancel.focus();
+    return new Promise((resolve) => { confirmResolve = resolve; });
+  }
+
+  function finishConfirm(result) {
+    const resolve = confirmResolve;
+    confirmResolve = null;
+    closeDialog(confirmDialog);
+    if (resolve) resolve(result);
+  }
+
+  confirmOk.addEventListener('click', () => finishConfirm(true));
+  confirmCancel.addEventListener('click', () => finishConfirm(false));
+  // Escape closes the window; that counts as cancel.
+  confirmDialog.addEventListener('close', () => {
+    if (!confirmDialog.open) finishConfirm(false);
+  });
+  // A click on the dark area beside the window cancels as well.
+  confirmDialog.addEventListener('click', (event) => {
+    if (event.target === confirmDialog) finishConfirm(false);
+  });
+
   // Escape closes every dialog (browser default for modal dialogs).
   function showDialog(dialog, focusTarget) {
     dialog.showModal();
@@ -1131,10 +1175,15 @@
   // ---------------------------------------------------------------------------
   // Board actions
 
-  function deleteProject() {
+  async function deleteProject() {
     const project = getProject();
     if (!project) return;
-    if (!confirm(tCount('deleteProjectConfirm', project.tasks.length, { title: projectTitle(project) }))) return;
+    const confirmed = await askConfirm({
+      title: t('deleteProject'),
+      message: tCount('deleteProjectConfirm', project.tasks.length, { title: projectTitle(project) }),
+      confirmLabel: t('delete')
+    });
+    if (!confirmed) return;
     commit((draft) => {
       const index = draft.projects.findIndex((item) => item.id === project.id);
       if (index < 0) return;
@@ -1191,19 +1240,25 @@
 
   // Deletes every entry of a column, also entries hidden by the filter.
   // Works the same for every column; the column itself stays.
-  function clearColumn(columnId) {
+  async function clearColumn(columnId) {
     const project = getProject();
     const column = project.columns.find((item) => item.id === columnId);
     const count = project.tasks.filter((task) => task.columnId === columnId).length;
     if (!column || count === 0) return;
-    if (!confirm(tCount('clearColumnConfirm', count, { title: column.title }))) return;
+    const confirmed = await askConfirm({
+      title: t('clearColumnTitle'),
+      message: tCount('clearColumnConfirm', count, { title: column.title }),
+      confirmLabel: t('clearColumn')
+    });
+    if (!confirmed) return;
     commit((draft) => {
       const draftProject = findProject(draft, project.id);
+      if (!draftProject) return;
       draftProject.tasks = draftProject.tasks.filter((task) => task.columnId !== columnId);
     });
   }
 
-  function deleteColumn(columnId) {
+  async function deleteColumn(columnId) {
     const project = getProject();
     const index = project.columns.findIndex((column) => column.id === columnId);
     if (index < 0 || project.columns.length === 1) return;
@@ -1211,9 +1266,15 @@
     const target = project.columns[index + 1] || project.columns[index - 1];
     const taskCount = project.tasks.filter((task) => task.columnId === columnId).length;
     const detail = taskCount ? tCount('deleteColumnDetail', taskCount, { target: target.title }) : '';
-    if (!confirm(`${t('deleteColumnConfirm', { title: column.title })}${detail}`)) return;
+    const confirmed = await askConfirm({
+      title: t('deleteColumnTitle'),
+      message: `${t('deleteColumnConfirm', { title: column.title })}${detail}`,
+      confirmLabel: t('delete')
+    });
+    if (!confirmed) return;
     commit((draft) => {
       const draftProject = findProject(draft, project.id);
+      if (!draftProject || !draftProject.columns.some((item) => item.id === columnId) || !draftProject.columns.some((item) => item.id === target.id)) return;
       draftProject.tasks.forEach((task) => {
         if (task.columnId === columnId) task.columnId = target.id;
       });
@@ -1221,12 +1282,19 @@
     });
   }
 
-  function deleteTask(taskId) {
+  async function deleteTask(taskId) {
     const project = getProject();
     const task = project.tasks.find((item) => item.id === taskId);
-    if (!task || !confirm(t('deleteTaskConfirm', { title: task.title }))) return;
+    if (!task) return;
+    const confirmed = await askConfirm({
+      title: t('deleteTaskTitle'),
+      message: t('deleteTaskConfirm', { title: task.title }),
+      confirmLabel: t('delete')
+    });
+    if (!confirmed) return;
     commit((draft) => {
       const draftProject = findProject(draft, project.id);
+      if (!draftProject) return;
       draftProject.tasks = draftProject.tasks.filter((item) => item.id !== taskId);
     });
   }
@@ -1303,7 +1371,12 @@
       setSettingsStatus('error', t('importInvalid', { file: file.name }));
       return;
     }
-    if (!confirm(t('importConfirm', { file: file.name }))) return;
+    const confirmed = await askConfirm({
+      title: t('importTitle'),
+      message: t('importConfirm', { file: file.name }),
+      confirmLabel: t('importBoard')
+    });
+    if (!confirmed) return;
     if (!store.backupCurrent()) {
       setSettingsStatus('error', t('importBackupFailed'));
       return;
@@ -1854,11 +1927,16 @@
     if (action === 'delete-task') deleteTask(id);
     if (action === 'add-task') openStoryDialog(null, id);
     if (action === 'toggle-timer' || action === 'reset-timer') {
-      if (action === 'toggle-timer') toggleTimer(id);
-      if (action === 'reset-timer') resetTimer(id);
-      // The board was drawn again; the keyboard focus goes back to the timer of the entry.
-      const again = [...board.querySelectorAll('[data-action="toggle-timer"]')].find((item) => item.dataset.id === id);
-      if (again) again.focus();
+      // The board is drawn again; the keyboard focus goes back to the timer of the entry.
+      const focusTimer = () => {
+        const again = [...board.querySelectorAll('[data-action="toggle-timer"]')].find((item) => item.dataset.id === id);
+        if (again) again.focus();
+      };
+      if (action === 'toggle-timer') {
+        toggleTimer(id);
+        focusTimer();
+      }
+      if (action === 'reset-timer') resetTimer(id).then(focusTimer);
     }
   });
 

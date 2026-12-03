@@ -44,6 +44,16 @@ async function openSettings(page) {
   await expect(page.locator('#settings-dialog')).toHaveJSProperty('open', true);
 }
 
+// Confirms the board's own question window and returns its text.
+async function confirmQuestion(page, answer = true) {
+  const dialog = page.locator('#confirm-dialog');
+  await expect(dialog).toHaveJSProperty('open', true);
+  const message = await page.locator('#confirm-message').textContent();
+  await page.click(answer ? '#confirm-ok' : '#confirm-cancel');
+  await expect(dialog).toHaveJSProperty('open', false);
+  return message;
+}
+
 async function createStory(page, title) {
   await page.click('#create-story');
   await page.fill('#story-title', title);
@@ -471,12 +481,14 @@ test('Export und Import stellen das Board wieder her', async ({ page }) => {
   await page.click('#close-settings');
 
   await page.click('[data-action=delete-task][data-id=a]');
+  await confirmQuestion(page);
   await expect(page.locator('.ticket')).toHaveCount(0);
 
   await openSettings(page);
   const chooserPromise = page.waitForEvent('filechooser');
   await page.click('#import-board');
   await (await chooserPromise).setFiles(exported);
+  await confirmQuestion(page);
   await expect(page.locator('#settings-status')).toContainText('importiert');
   await page.click('#close-settings');
   await expect(page.locator('.ticket h3')).toHaveText(['Sichern']);
@@ -698,14 +710,17 @@ test('Projekte: jedes Projekt ist löschbar und umbenennbar, auch das letzte', a
   await expect(page.locator('.project-tab').first()).toHaveText('Privat (1)');
   // The default project can be deleted; the tab to its left or the first tab opens.
   await page.click('#delete-project');
+  await confirmQuestion(page);
   expect(await ids()).toEqual(['p1', 'p2']);
   expect((await stored(page)).activeProjectId).toBe('p1');
   await page.locator('.project-tab[data-project-id=p2]').click();
   await page.click('#delete-project');
+  await confirmQuestion(page);
   expect(await ids()).toEqual(['p1']);
   expect((await stored(page)).activeProjectId).toBe('p1');
   // The last project can be deleted too; the board is empty then.
   await page.click('#delete-project');
+  await confirmQuestion(page);
   expect(await ids()).toEqual([]);
   expect((await stored(page)).activeProjectId).toBeNull();
   await expect(page.locator('.project-tab')).toHaveCount(0);
@@ -806,6 +821,44 @@ test('Einträge: in einer sortierten Ansicht erscheint kein Positionsbalken', as
   await page.mouse.up();
   // The entry still lands in the other column.
   expect((await stored(page)).projects[0].tasks.find((task) => task.id === '1').columnId).toBe('done');
+});
+
+test('Rückfrage: eigenes Fenster statt Browserfenster, Abbrechen ist vorausgewählt, Escape und Klick daneben brechen ab', async ({ page }) => {
+  // No plain browser window may appear any more.
+  page.removeAllListeners('dialog');
+  const browserWindows = [];
+  page.on('dialog', (dialog) => { browserWindows.push(dialog.message()); dialog.dismiss(); });
+  await openBoard(page, boardState([{ id: 'a', title: 'Weg', description: '', columnId: 'backlog' }]));
+  const count = async () => (await stored(page)).projects[0].tasks.length;
+
+  await page.click('[data-action=delete-task][data-id=a]');
+  await expect(page.locator('#confirm-dialog')).toHaveJSProperty('open', true);
+  await expect(page.locator('#confirm-title')).toHaveText('Eintrag löschen');
+  await expect(page.locator('#confirm-message')).toHaveText('Eintrag "Weg" wirklich löschen?');
+  await expect(page.locator('#confirm-ok')).toHaveText('Löschen');
+  // The focus starts on Cancel: Enter deletes nothing.
+  await expect(page.locator('#confirm-cancel')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#confirm-dialog')).toHaveJSProperty('open', false);
+  expect(await count()).toBe(1);
+
+  // Escape cancels.
+  await page.click('[data-action=delete-task][data-id=a]');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#confirm-dialog')).toHaveJSProperty('open', false);
+  expect(await count()).toBe(1);
+
+  // A click beside the window cancels.
+  await page.click('[data-action=delete-task][data-id=a]');
+  await page.mouse.click(5, 5);
+  await expect(page.locator('#confirm-dialog')).toHaveJSProperty('open', false);
+  expect(await count()).toBe(1);
+
+  // A click on Delete deletes.
+  await page.click('[data-action=delete-task][data-id=a]');
+  await page.click('#confirm-ok');
+  await expect.poll(count).toBe(0);
+  expect(browserWindows).toEqual([]);
 });
 
 // --- Fälligkeitsdatum, Suche, Anlegen in einer Spalte, Farbschema -------------
@@ -1204,14 +1257,14 @@ test('Spalte leeren: jede Spalte, nach Rückfrage, auch ausgefilterte Einträge,
   await page.click('#column-form button[type=submit]');
   await chip(page, 'bug').click();
 
-  let message = '';
-  page.once('dialog', (dialog) => { message = dialog.message(); dialog.dismiss(); });
   await clear('done').click();
-  expect(message).toBe('Permanently delete all 3 entries in column "Fertig"?');
+  await expect(page.locator('#confirm-title')).toHaveText('Clear column');
+  await expect(page.locator('#confirm-ok')).toHaveText('Clear');
+  expect(await confirmQuestion(page, false)).toBe('Permanently delete all 3 entries in column "Fertig"?');
   expect((await stored(page)).projects[0].tasks).toHaveLength(4);
 
-  page.once('dialog', (dialog) => dialog.accept());
   await clear('done').click();
+  await confirmQuestion(page);
   await expect.poll(async () => (await stored(page)).projects[0].tasks.map((task) => task.id)).toEqual(['1']);
   await expect(clear('done')).toBeDisabled();
   await expect(clear('backlog')).toBeEnabled();
@@ -1304,11 +1357,9 @@ test('Zeiterfassung: Zurücksetzen nach Rückfrage, Ausschalten hält laufende T
     { id: 'a', title: 'Zurück', columnId: 'backlog', timeSpent: 2530000, timerStart: null },
     { id: 'b', title: 'Läuft', columnId: 'backlog', timeSpent: 0, timerStart: Date.now() - 10000 }
   ], { timeTracking: true }));
-  const messages = [];
-  page.on('dialog', (dialog) => messages.push(dialog.message()));
   await page.locator('.ticket').nth(0).locator('.timer-reset').click();
+  expect(await confirmQuestion(page)).toBe('Erfasste Zeit (0:42:10) von "Zurück" wirklich auf 0 zurücksetzen?');
   await expect(page.locator('.ticket').nth(0).locator('.timer-value')).toHaveText('0:00:00');
-  expect(messages).toEqual(['Erfasste Zeit (0:42:10) von "Zurück" wirklich auf 0 zurücksetzen?']);
   await expect(page.locator('.ticket').nth(0).locator('.timer-reset')).toBeDisabled();
   await openSettings(page);
   await page.click('[data-time-tracking="off"]');
@@ -1330,6 +1381,9 @@ test('Zeiterfassung: in der Leseansicht starten, anhalten und zurücksetzen', as
   await page.click('#view-timer-toggle');
   await expect(page.locator('#view-timer')).not.toHaveClass(/is-running/);
   await page.click('#view-timer-reset');
+  await confirmQuestion(page);
+  // The read view stays open below the question.
+  await expect(page.locator('#view-dialog')).toHaveJSProperty('open', true);
   await expect(page.locator('#view-timer-value')).toHaveText('0:00:00');
   await expect(page.locator('#view-timer-reset')).toBeDisabled();
   await page.keyboard.press('Escape');

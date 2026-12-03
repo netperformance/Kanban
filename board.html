@@ -252,6 +252,17 @@
     </form>
   </dialog>
 
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <div class="dialog-form">
+      <h2 class="dialog-heading" id="confirm-title"></h2>
+      <p class="confirm-message" id="confirm-message"></p>
+      <footer class="dialog-actions">
+        <button class="secondary-button" id="confirm-cancel" type="button" data-i18n="cancel">Cancel</button>
+        <button class="danger-button" id="confirm-ok" type="button"></button>
+      </footer>
+    </div>
+  </dialog>
+
   <script src="js/i18n.js"></script>
   <script src="js/sanitize.js"></script>
   <script src="js/model.js"></script>

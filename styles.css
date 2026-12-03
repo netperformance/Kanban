@@ -391,6 +391,12 @@ dialog::backdrop { background: var(--backdrop); }
 .ticket-description ul:last-child, .ticket-description ol:last-child, .rich-editor ul:last-child, .rich-editor ol:last-child { margin-bottom: 0; }
 .form-error { min-height: 1.25em; margin: -5px 0 14px; color: var(--danger); font-size: 0.86rem; font-weight: 700; }
 .dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.confirm-dialog { width: min(440px, calc(100% - 32px)); }
+.confirm-dialog .dialog-heading { margin-bottom: 10px; }
+.confirm-message { margin: 0 0 22px; color: var(--text-2); line-height: 1.5; overflow-wrap: anywhere; }
+.danger-button { min-height: 42px; padding: 9px 16px; border: 0; border-radius: 6px; color: var(--on-ink); background: var(--danger); box-shadow: 0 4px 0 var(--danger-shadow); font-weight: 700; }
+.danger-button:hover { filter: brightness(1.08); }
+.danger-button:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--danger-shadow); }
 .settings-section { padding: 16px 0; border-top: 1px solid var(--line); }
 .settings-section:last-of-type { margin-bottom: 18px; border-bottom: 1px solid var(--line); }
 .settings-title { margin-bottom: 10px; font-size: 1rem; }
